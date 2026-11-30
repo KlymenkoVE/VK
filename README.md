@@ -8,16 +8,11 @@
 
 ## Як підключити до Home Assistant
 
-Репозиторій приватний, тому Home Assistant потрібен ключ лише на читання:
+1. Home Assistant → Налаштування → Програми → Магазин → ⋮ → Репозиторії → додати адресу:
+   `https://github.com/KlymenkoVE/osobyste`
+2. У магазині з'явиться «Ранковий розбір» → Встановити. Далі — інструкція у вкладці «Документація» програми.
 
-1. GitHub → Settings → Developer settings → Fine-grained tokens → *Generate new token*.
-   - Repository access: *Only select repositories* → `osobyste`.
-   - Permissions → Repository → *Contents: Read-only*. Більше нічого.
-2. Home Assistant → Налаштування → Програми → Магазин → ⋮ → Репозиторії → додати адресу:
-   `https://<токен>@github.com/KlymenkoVE/osobyste`
-3. У магазині з'явиться «Ранковий розбір» → Встановити. Далі — інструкція у вкладці «Документація» програми.
-
-Ключі й паролі в цей репозиторій не кладемо: вони живуть лише в налаштуваннях програми на Home Assistant.
+Репозиторій відкритий: тут лише код. Ключі, паролі, сеанс Telegram і тексти повідомлень сюди не потрапляють — вони живуть лише в налаштуваннях і теці програми на Home Assistant.
 
 ## Тести
 
