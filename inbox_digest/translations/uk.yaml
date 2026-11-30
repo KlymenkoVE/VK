@@ -1,0 +1,40 @@
+configuration:
+  telegram_api_id:
+    name: Telegram api_id
+    description: Число з my.telegram.org → API development tools.
+  telegram_api_hash:
+    name: Telegram api_hash
+    description: Рядок з my.telegram.org → API development tools.
+  bot_token:
+    name: Токен особистого бота
+    description: Від @BotFather. Через цього бота приходитиме зведення.
+  anthropic_api_key:
+    name: Ключ Claude API
+    description: Особистий ключ з platform.claude.com.
+  digest_time:
+    name: Час розбору
+    description: Щодня о цій порі, наприклад 07:30.
+  timezone:
+    name: Часовий пояс
+    description: Наприклад, Europe/Kyiv.
+  model:
+    name: Модель Claude
+    description: claude-opus-5-5 (за замовчуванням) або дешевша claude-haiku-5-5.
+  effort:
+    name: Ретельність
+    description: low — досить для сортування; medium і high — довше й дорожче.
+  about_me:
+    name: Про мене
+    description: Хто ви, хто для вас важливий, що завжди треба бачити.
+  auto_read_groups:
+    name: Сам прочитувати шум у групах
+  auto_read_channels:
+    name: Сам прочитувати шум у каналах
+  auto_read_bots:
+    name: Сам прочитувати шум від ботів
+  include_archived:
+    name: Розбирати й архів
+  max_chats:
+    name: Найбільше чатів за раз
+  messages_per_chat:
+    name: Останніх повідомлень з кожного чату

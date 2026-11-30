@@ -1,0 +1,40 @@
+configuration:
+  telegram_api_id:
+    name: Telegram api_id
+    description: Number from my.telegram.org → API development tools.
+  telegram_api_hash:
+    name: Telegram api_hash
+    description: String from my.telegram.org → API development tools.
+  bot_token:
+    name: Personal bot token
+    description: From @BotFather. The digest is delivered through this bot.
+  anthropic_api_key:
+    name: Claude API key
+    description: Personal key from platform.claude.com.
+  digest_time:
+    name: Digest time
+    description: Every day at this time, e.g. 07:30.
+  timezone:
+    name: Time zone
+    description: For example, Europe/Kyiv.
+  model:
+    name: Claude model
+    description: claude-opus-5-5 (default) or the cheaper claude-haiku-5-5.
+  effort:
+    name: Effort
+    description: low is enough for sorting; medium and high are slower and cost more.
+  about_me:
+    name: About me
+    description: Who you are, who matters to you, what you always want to see.
+  auto_read_groups:
+    name: Mark noise read in groups
+  auto_read_channels:
+    name: Mark noise read in channels
+  auto_read_bots:
+    name: Mark noise read from bots
+  include_archived:
+    name: Include archived chats
+  max_chats:
+    name: Max chats per run
+  messages_per_chat:
+    name: Latest messages per chat
