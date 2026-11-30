@@ -1,0 +1,41 @@
+name: Ранковий розбір
+version: "0.1.0"
+slug: inbox_digest
+description: Щоранку розбирає непрочитане у вашому Telegram — важливе вам, шум прочитує сам
+url: https://github.com/KlymenkoVE/osobyste
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:email-fast-outline
+panel_title: Ранковий розбір
+options:
+  digest_time: "07:30"
+  timezone: Europe/Kyiv
+  model: claude-opus-5-5
+  effort: low
+  auto_read_groups: true
+  auto_read_channels: true
+  auto_read_bots: true
+  include_archived: false
+  max_chats: 200
+  messages_per_chat: 15
+schema:
+  telegram_api_id: int?
+  telegram_api_hash: password?
+  bot_token: password?
+  anthropic_api_key: password?
+  digest_time: match(^([01][0-9]|2[0-3]):[0-5][0-9]$)
+  timezone: str
+  model: str
+  effort: list(low|medium|high)
+  about_me: str?
+  auto_read_groups: bool
+  auto_read_channels: bool
+  auto_read_bots: bool
+  include_archived: bool
+  max_chats: int(10,500)
+  messages_per_chat: int(3,50)
