@@ -15,6 +15,7 @@ class Msg:
     sender: str
     text: str
     mentions_me: bool = False
+    out: bool = False  # повідомлення від самого власника
 
 
 @dataclass
@@ -47,3 +48,21 @@ class Decision:
     verdict: Verdict
     auto_read: bool = False
     marked: bool = False
+
+
+@dataclass
+class ChatInfo:
+    """Чат зі списку діалогів — для агента (пошук, читання, чернетки)."""
+    chat_id: int
+    title: str
+    kind: str  # private | bot | group | channel
+    unread: int = 0
+    mentions: int = 0
+    muted: bool = False
+    archived: bool = False
+    username: str | None = None
+    channel_id: int | None = None
+    last_date: datetime | None = None
+    top_id: int = 0  # найновіше повідомлення в чаті
+    read_inbox_max_id: int = 0  # до якого повідомлення власник прочитав
+    read_outbox_max_id: int = 0  # до якого повідомлення співрозмовник прочитав власника

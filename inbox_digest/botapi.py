@@ -1,4 +1,4 @@
-"""Мінімальний клієнт Telegram Bot API для особистого бота (лише зведення власнику).
+"""Мінімальний клієнт Telegram Bot API для особистого бота (зведення, відповіді агента, картки).
 
 Токен бота є в адресі запиту, тому помилки тут переписуються без адреси —
 щоб токен ніколи не потрапив у журнал.
@@ -48,15 +48,32 @@ class BotAPI:
     async def get_me(self) -> dict:
         return await self.call("getMe")
 
-    async def send(self, chat_id: int, text: str, keyboard: dict | None = None) -> int:
+    async def send(self, chat_id: int, text: str, keyboard: dict | None = None, html: bool = True) -> int:
         res = await self.call("sendMessage", {
             "chat_id": chat_id,
             "text": text,
-            "parse_mode": "HTML",
+            "parse_mode": "HTML" if html else None,
             "link_preview_options": {"is_disabled": True},
             "reply_markup": keyboard,
         })
         return res["message_id"]
+
+    async def edit_text(self, chat_id: int, message_id: int, text: str, keyboard: dict | None = None) -> None:
+        try:
+            await self.call("editMessageText", {
+                "chat_id": chat_id,
+                "message_id": message_id,
+                "text": text,
+                "parse_mode": "HTML",
+                "link_preview_options": {"is_disabled": True},
+                "reply_markup": keyboard or {"inline_keyboard": []},
+            })
+        except BotError as e:
+            if "not modified" not in str(e):
+                raise
+
+    async def typing(self, chat_id: int) -> None:
+        await self.call("sendChatAction", {"chat_id": chat_id, "action": "typing"})
 
     async def edit_markup(self, chat_id: int, message_id: int, keyboard: dict | None) -> None:
         try:

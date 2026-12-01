@@ -1,20 +1,23 @@
-"""Читання Telegram власника через офіційний API (Telethon).
+"""Робота з Telegram власника через офіційний API (Telethon).
 
-Навмисно вміє лише: увійти, прочитати непрочитане, позначити прочитаним, вийти.
-Надсилати повідомлення від імені власника цей модуль не вміє і не повинен.
+Вміє: увійти, прочитати непрочитане й історію, шукати, позначити прочитаним, вийти.
 Читання через API не ставить позначок «прочитано» — їх ставить лише mark_read().
+Надіслати повідомлення може лише send() — і програма викликає його тільки після того,
+як власник натиснув «Надіслати» на картці чернетки в боті. Агент сам його не викликає.
 """
 from __future__ import annotations
 
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 from telethon import TelegramClient, errors, types, utils
 
-from model import ChatUnread, Msg
+from model import ChatInfo, ChatUnread, Msg
 from settings import VERSION
 
 TEXT_LIMIT = 500
+DIALOGS_TTL = 60  # с — як довго тримати список чатів для агента без перечитування
 
 
 class LoginError(Exception):
@@ -81,18 +84,20 @@ def media_label(m) -> str:
     return ""
 
 
-def render(m) -> Msg:
+def render(m, limit: int = TEXT_LIMIT) -> Msg:
     text = (getattr(m, "message", None) or "").strip()
     label = media_label(m)
     if getattr(m, "fwd_from", None):
         label = ("переслано, " + label) if label else "переслано"
     if label:
         text = f"[{label}] {text}".strip()
+    out = bool(getattr(m, "out", False))
     sender = getattr(m, "sender", None)
-    name = utils.get_display_name(sender) if sender else (getattr(m, "post_author", None) or "")
-    if len(text) > TEXT_LIMIT:
-        text = text[:TEXT_LIMIT] + "…"
-    return Msg(id=m.id, date=m.date, sender=name or "", text=text, mentions_me=bool(getattr(m, "mentioned", False)))
+    name = "Я" if out else (utils.get_display_name(sender) if sender else (getattr(m, "post_author", None) or ""))
+    if len(text) > limit:
+        text = text[:limit] + "…"
+    return Msg(id=m.id, date=m.date, sender=name or "", text=text,
+               mentions_me=bool(getattr(m, "mentioned", False)), out=out)
 
 
 class TelegramReader:
@@ -109,6 +114,8 @@ class TelegramReader:
         )
         self._pending_phone: str | None = None
         self._pending_hash: str | None = None
+        self._dialogs: dict[int, tuple[ChatInfo, object]] = {}
+        self._dialogs_at = 0.0
 
     # --- з'єднання й вхід ---
     async def connect(self) -> None:
@@ -230,3 +237,89 @@ class TelegramReader:
         await self.connect()
         entity = await self._client.get_input_entity(chat_id)
         return bool(await self._client.send_read_acknowledge(entity, max_id=max_id, clear_mentions=True))
+
+    # --- для агента: список чатів, історія, пошук ---
+    async def chats(self, refresh: bool = False) -> list[ChatInfo]:
+        """Усі діалоги власника (разом з архівом); список кешується на DIALOGS_TTL секунд."""
+        await self.connect()
+        if refresh or not self._dialogs or time.monotonic() - self._dialogs_at > DIALOGS_TTL:
+            found: dict[int, tuple[ChatInfo, object]] = {}
+            async for d in self._client.iter_dialogs():
+                ent = d.entity
+                if isinstance(ent, types.User) and ent.is_self:
+                    continue
+                dlg = d.dialog
+                found[d.id] = (
+                    ChatInfo(
+                        chat_id=d.id,
+                        title=d.name or "Без назви",
+                        kind=kind_of(d),
+                        unread=d.unread_count,
+                        mentions=d.unread_mentions_count,
+                        muted=_is_muted(d),
+                        archived=getattr(d, "folder_id", None) == 1,
+                        username=getattr(ent, "username", None),
+                        channel_id=ent.id if isinstance(ent, types.Channel) else None,
+                        last_date=d.date,
+                        top_id=getattr(d.message, "id", 0) or 0,
+                        read_inbox_max_id=getattr(dlg, "read_inbox_max_id", 0) or 0,
+                        read_outbox_max_id=getattr(dlg, "read_outbox_max_id", 0) or 0,
+                    ),
+                    d.input_entity,
+                )
+            self._dialogs = found
+            self._dialogs_at = time.monotonic()
+        return [info for info, _ in self._dialogs.values()]
+
+    async def chat(self, chat_id: int, refresh: bool = False) -> ChatInfo | None:
+        await self.chats(refresh=refresh)
+        item = self._dialogs.get(chat_id)
+        return item[0] if item else None
+
+    async def _entity(self, chat_id: int):
+        if chat_id not in self._dialogs:
+            await self.chats(refresh=True)
+        item = self._dialogs.get(chat_id)
+        if not item:
+            raise ValueError("чат не знайдено серед діалогів власника")
+        return item[1]
+
+    async def history(self, chat_id: int, limit: int = 30, before: datetime | None = None,
+                      after: datetime | None = None) -> list[Msg]:
+        """Повідомлення чату від старіших до новіших. Не позначає прочитаним."""
+        ent = await self._entity(chat_id)
+        if after:
+            msgs = [render(m, 1000) async for m in self._client.iter_messages(
+                ent, limit=limit, offset_date=after, reverse=True)]
+        else:
+            msgs = [render(m, 1000) async for m in self._client.iter_messages(ent, limit=limit, offset_date=before)]
+            msgs.reverse()
+        return msgs
+
+    async def search(self, query: str, chat_id: int | None = None, limit: int = 20,
+                     since: datetime | None = None) -> list[tuple[int, str, Msg]]:
+        """Пошук за словами — в одному чаті або в усіх. Повертає (chat_id, назва чату, повідомлення)."""
+        await self.chats()
+        ent = await self._entity(chat_id) if chat_id else None
+        out: list[tuple[int, str, Msg]] = []
+        async for m in self._client.iter_messages(ent, search=query, limit=limit * 2):
+            if since and m.date and m.date < since:
+                break
+            cid = chat_id or getattr(m, "chat_id", None) or 0
+            info = self._dialogs.get(cid)
+            if info:
+                title = info[0].title
+            else:
+                chat = getattr(m, "chat", None)
+                title = utils.get_display_name(chat) if chat else "?"
+            out.append((cid, title, render(m)))
+            if len(out) >= limit:
+                break
+        return out
+
+    async def send(self, chat_id: int, text: str, reply_to: int | None = None) -> int:
+        """Надсилає повідомлення від імені власника. Викликати ЛИШЕ після його кнопки «Надіслати»."""
+        ent = await self._entity(chat_id)
+        sent = await self._client.send_message(ent, text, reply_to=reply_to, parse_mode=None, link_preview=False)
+        self._dialogs_at = 0.0  # список чатів змінився
+        return sent.id

@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 DATA_DIR = Path(os.environ.get("INBOX_DATA_DIR", "/data"))
 DEFAULT_MODEL = "claude-opus-5-5"
 EFFORTS = ("low", "medium", "high")
@@ -35,6 +35,8 @@ class Settings:
     include_archived: bool = False
     max_chats: int = 200
     messages_per_chat: int = 15
+    agent_effort: str = "medium"
+    agent_daily_limit_usd: float = 3.0
 
     @property
     def telegram_ready(self) -> bool:
@@ -62,6 +64,16 @@ def _clamp(value, lo: int, hi: int, default: int) -> int:
     return max(lo, min(hi, v))
 
 
+def _money(value, lo: float, hi: float, default: float) -> float:
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    if v != v:  # NaN
+        return default
+    return max(lo, min(hi, v))
+
+
 def from_dict(raw: dict) -> Settings:
     d = Settings()
     known = {f.name for f in fields(Settings)}
@@ -80,6 +92,9 @@ def from_dict(raw: dict) -> Settings:
     effort = str(raw.get("effort", d.effort)).strip().lower()
     if effort not in EFFORTS:
         effort = d.effort
+    agent_effort = str(raw.get("agent_effort", d.agent_effort)).strip().lower()
+    if agent_effort not in EFFORTS:
+        agent_effort = d.agent_effort
 
     def text(name: str, default: str = "") -> str:
         return str(raw.get(name, default) or "").strip()
@@ -103,6 +118,8 @@ def from_dict(raw: dict) -> Settings:
         include_archived=flag("include_archived"),
         max_chats=_clamp(raw.get("max_chats"), 10, 500, d.max_chats),
         messages_per_chat=_clamp(raw.get("messages_per_chat"), 3, 50, d.messages_per_chat),
+        agent_effort=agent_effort,
+        agent_daily_limit_usd=_money(raw.get("agent_daily_limit_usd"), 0.0, 100.0, d.agent_daily_limit_usd),
     )
 
 

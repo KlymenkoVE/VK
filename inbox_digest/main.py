@@ -9,6 +9,7 @@ import aiohttp
 from aiohttp import web
 
 import settings as cfg
+from agent import Agent
 from botapi import BotAPI
 from classify import Classifier
 from service import Service
@@ -37,9 +38,14 @@ async def main() -> None:
             return None
         return Classifier(s.anthropic_api_key, s.model, s.effort, s.about_me)
 
+    def make_agent(tz):
+        if not s.anthropic_api_key or not reader:
+            return None
+        return Agent.create(s.anthropic_api_key, s.model, s.agent_effort, s.about_me, reader, tz)
+
     async with aiohttp.ClientSession() as http:
         bot = BotAPI(s.bot_token, http) if s.bot_token else None
-        service = Service(s, cfg.DATA_DIR, reader, bot, make_classifier)
+        service = Service(s, cfg.DATA_DIR, reader, bot, make_classifier, agent_factory=make_agent)
         try:
             await service.refresh_owner()
         except Exception as e:  # noqa: BLE001 — без мережі програма все одно має відкрити сторінку

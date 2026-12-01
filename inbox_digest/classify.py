@@ -53,12 +53,21 @@ SCHEMA = {
     "additionalProperties": False,
 }
 
-# Орієнтовні ціни, $ за 1 млн токенів (вхід, вихід) — лише для сторінки стану.
+# Орієнтовні ціни, $ за 1 млн токенів (вхід, вихід) — лише для сторінки стану й денного ліміту агента.
 PRICES = {
     "claude-opus-5-5": (4.0, 20.0),
     "claude-sonnet-5-5": (2.0, 10.0),
     "claude-haiku-5-5": (0.10, 0.50),
 }
+CACHE_WRITE = 1.25  # запис у кеш (5 хв) — від ціни входу
+CACHE_READ = {"claude-opus-5-5": 0.05, "claude-sonnet-5-5": 0.05}  # читання з кешу; іншим моделям — 0.1
+
+
+def fallback_params(model: str) -> dict:
+    """Якщо модель відмовиться відповідати, API сам спробує іншу. Для Haiku 5.5 запасної моделі немає."""
+    if model.startswith("claude-haiku"):
+        return {}
+    return {"betas": [FALLBACK_BETA], "fallbacks": "default"}
 
 
 class ClassifyError(Exception):
@@ -69,12 +78,25 @@ class ClassifyError(Exception):
 class Usage:
     input_tokens: int = 0
     output_tokens: int = 0
+    cache_write_tokens: int = 0
+    cache_read_tokens: int = 0
+
+    def add(self, u) -> None:
+        """Додає usage з відповіді API. Якщо була запасна модель — рахує всі спроби (usage.iterations)."""
+        parts = list(getattr(u, "iterations", None) or []) or [u]
+        for p in parts:
+            self.input_tokens += getattr(p, "input_tokens", 0) or 0
+            self.output_tokens += getattr(p, "output_tokens", 0) or 0
+            self.cache_write_tokens += getattr(p, "cache_creation_input_tokens", 0) or 0
+            self.cache_read_tokens += getattr(p, "cache_read_input_tokens", 0) or 0
 
     def cost(self, model: str) -> float | None:
         price = PRICES.get(model)
         if not price:
             return None
-        return (self.input_tokens * price[0] + self.output_tokens * price[1]) / 1_000_000
+        inp = (self.input_tokens + self.cache_write_tokens * CACHE_WRITE
+               + self.cache_read_tokens * CACHE_READ.get(model, 0.1))
+        return (inp * price[0] + self.output_tokens * price[1]) / 1_000_000
 
 
 def _clean(s: str) -> str:
@@ -158,14 +180,12 @@ class Classifier:
         resp = await self.client.beta.messages.create(
             model=self.model,
             max_tokens=16000,
-            betas=[FALLBACK_BETA],
-            fallbacks="default",
+            **fallback_params(self.model),
             system=self.system,
             output_config={"effort": self.effort, "format": {"type": "json_schema", "schema": SCHEMA}},
             messages=[{"role": "user", "content": text}],
         )
-        self.usage.input_tokens += resp.usage.input_tokens or 0
-        self.usage.output_tokens += resp.usage.output_tokens or 0
+        self.usage.add(resp.usage)
         if resp.stop_reason == "refusal":
             raise ClassifyError("модель відмовилась відповідати")
         if resp.stop_reason == "max_tokens":

@@ -1,7 +1,7 @@
 name: Ранковий розбір
-version: "0.1.0"
+version: "0.2.0"
 slug: inbox_digest
-description: Щоранку розбирає непрочитане у вашому Telegram — важливе вам, шум прочитує сам
+description: Щоранку розбирає непрочитане у вашому Telegram, а вдень відповідає на запитання про ваші чати й готує відповіді
 url: https://github.com/KlymenkoVE/osobyste
 arch:
   - amd64
@@ -23,6 +23,8 @@ options:
   include_archived: false
   max_chats: 200
   messages_per_chat: 15
+  agent_effort: medium
+  agent_daily_limit_usd: 3
 schema:
   telegram_api_id: int?
   telegram_api_hash: password?
@@ -39,3 +41,5 @@ schema:
   include_archived: bool
   max_chats: int(10,500)
   messages_per_chat: int(3,50)
+  agent_effort: list(low|medium|high)
+  agent_daily_limit_usd: float(0,100)

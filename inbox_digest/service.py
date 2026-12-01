@@ -1,26 +1,75 @@
-"""Серце програми: розбір за розкладом, особистий бот, кнопки у зведенні."""
+"""Серце програми: розбір за розкладом, особистий бот, кнопки у зведенні, агент."""
 from __future__ import annotations
 
 import asyncio
 import logging
 from datetime import date, datetime, time, timedelta
+from html import escape
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
+from agent import PendingAction
 from botapi import BotAPI, BotError
 from classify import fallback_verdict
 from digest import PREF_LABELS, build_digest, decide, digest_items, keyboard, prefs_keyboard
+from model import KIND_NAMES
 from settings import Settings
 from store import Prefs, State
 
 log = logging.getLogger("service")
 
 CATCH_UP = timedelta(hours=4)  # якщо HA був вимкнений о 07:30 — розбір пізніше, але не пізніше ніж за 4 год
+ACTION_TTL = timedelta(hours=24)  # скільки живе картка чернетки
 HELP = (
-    "Я надсилаю ранковий розбір вашого Telegram.\n"
+    "Щоранку о {time} я надсилаю розбір непрочитаного в Telegram.\n\n"
+    "А ще мені можна писати звичайними словами, наприклад:\n"
+    "— що писав Петро про оплату?\n"
+    "— підсумуй групу будинку за тиждень\n"
+    "— відповідай Олені, що буду о 18:00\n"
+    "Відповідь від вашого імені я лише готую: надсилаєте ви кнопкою «Надіслати».\n\n"
     "/run — розібрати зараз\n"
-    "/status — коли був останній розбір"
+    "/status — останній розбір і витрати\n"
+    "/new — почати розмову заново"
 )
+
+
+def split_text(text: str, limit: int = 4000) -> list[str]:
+    """Ділить довгу відповідь на повідомлення Telegram (до 4096 символів), по рядках."""
+    chunks, cur = [], ""
+    for line in text.split("\n"):
+        while len(line) > limit:
+            if cur:
+                chunks.append(cur)
+                cur = ""
+            chunks.append(line[:limit])
+            line = line[limit:]
+        if len(cur) + len(line) + 1 > limit:
+            chunks.append(cur)
+            cur = line
+        else:
+            cur = f"{cur}\n{line}" if cur else line
+    if cur or not chunks:
+        chunks.append(cur)
+    return chunks
+
+
+def action_card(a: PendingAction) -> str:
+    who = f"<b>{escape(a.title)}</b>"
+    if a.username:
+        who += f" (@{escape(a.username)})"
+    who += f" — {KIND_NAMES.get(a.chat_kind, a.chat_kind)}"
+    if a.kind == "send":
+        reply = f"\nУ відповідь на повідомлення #{a.reply_to}" if a.reply_to else ""
+        return f"✉️ <b>Чернетка від вашого імені</b>\nКому: {who}{reply}\n\n{escape(a.text)}"
+    return f"👁 <b>Позначити прочитаним?</b>\n{who}"
+
+
+def action_keyboard(a: PendingAction) -> dict:
+    yes = "📤 Надіслати" if a.kind == "send" else "✅ Позначити"
+    return {"inline_keyboard": [[
+        {"text": yes, "callback_data": f"ac:s:{a.id}"},
+        {"text": "✖️ Скасувати", "callback_data": f"ac:x:{a.id}"},
+    ]]}
 
 
 def _tz(name: str) -> ZoneInfo:
@@ -49,7 +98,8 @@ def next_run(now: datetime, hhmm: str, last_date: str | None) -> datetime:
 
 
 class Service:
-    def __init__(self, settings: Settings, data_dir: Path, reader, bot: BotAPI | None, classifier_factory, clock=None):
+    def __init__(self, settings: Settings, data_dir: Path, reader, bot: BotAPI | None, classifier_factory,
+                 clock=None, agent_factory=None):
         self.settings = settings
         self.tz = _tz(settings.timezone)
         self.state = State(data_dir)
@@ -62,6 +112,10 @@ class Service:
         self.last_error = ""
         self._lock = asyncio.Lock()
         self._tasks: set[asyncio.Task] = set()
+        self.make_agent = agent_factory
+        self._agent = None
+        self.agent_busy = False
+        self.actions: dict[str, PendingAction] = {}
 
     def spawn(self, coro) -> None:
         """Фонове завдання з утриманням посилання (інакше asyncio може його прибрати)."""
@@ -205,7 +259,8 @@ class Service:
         try:
             await self.bot.call("setMyCommands", {"commands": [
                 {"command": "run", "description": "Розібрати зараз"},
-                {"command": "status", "description": "Останній розбір"},
+                {"command": "status", "description": "Останній розбір і витрати"},
+                {"command": "new", "description": "Почати розмову заново"},
             ]})
         except BotError as e:
             log.warning("Не вдалося задати команди бота: %s", e)
@@ -245,18 +300,142 @@ class Service:
         if not self.owner_id or uid != self.owner_id:
             return  # чужим бот не відповідає взагалі
         text = (msg.get("text") or "").strip()
+        help_text = HELP.format(time=self.settings.digest_time)
         if text.startswith("/start"):
             self.state.data["bot_started"] = True
             self.state.save()
             self.last_error = ""
-            await self.bot.send(uid, "Привіт! Щоранку о " + self.settings.digest_time + " надсилатиму розбір.\n\n" + HELP)
+            await self.bot.send(uid, "Привіт! " + help_text, html=False)
         elif text.startswith("/run"):
             await self.bot.send(uid, "Розбираю… Зведення прийде за хвилину-дві.")
             self.spawn(self.run_digest("bot"))
         elif text.startswith("/status"):
-            await self.bot.send(uid, self.status_text())
+            await self.bot.send(uid, self.status_text(), html=False)
+        elif text.startswith("/new"):
+            if self._agent:
+                self._agent.reset()
+            await self.bot.send(uid, "Добре, почнімо розмову спочатку.")
+        elif not text or text.startswith("/"):
+            await self.bot.send(uid, help_text, html=False)
+        elif self.agent_busy:
+            await self.bot.send(uid, "Ще працюю над попереднім запитанням — зачекайте трохи.")
         else:
-            await self.bot.send(uid, HELP)
+            self.agent_busy = True
+            self.spawn(self.ask_agent(uid, text))
+
+    # --- агент ---
+    def agent(self):
+        if self._agent is None and self.make_agent:
+            self._agent = self.make_agent(self.tz)
+        return self._agent
+
+    def agent_day(self) -> dict:
+        today = self.now().date().isoformat()
+        day = self.state.data.get("agent_day") or {}
+        if day.get("date") != today:
+            day = {"date": today, "usd": 0.0, "questions": 0}
+        return day
+
+    def agent_budget_left(self) -> float:
+        return max(0.0, self.settings.agent_daily_limit_usd - self.agent_day()["usd"])
+
+    async def _typing(self, uid: int) -> None:
+        while True:
+            try:
+                await self.bot.typing(uid)
+            except BotError:
+                pass
+            await asyncio.sleep(4)
+
+    async def ask_agent(self, uid: int, question: str) -> None:
+        """Запитання власника → агент → відповідь і картки дій. Виконується у фоні."""
+        try:
+            agent = self.agent()
+            if self.settings.agent_daily_limit_usd <= 0:
+                await self.bot.send(uid, "Помічника вимкнено: денний ліміт у налаштуваннях програми — 0.")
+                return
+            if not agent or not self.reader:
+                await self.bot.send(uid, "Щоб я відповідав на запитання, потрібні ключ Claude API, "
+                                         "api_id і api_hash у налаштуваннях програми.")
+                return
+            if not await self.reader.is_authorized():
+                await self.bot.send(uid, "Немає входу в Telegram — увійдіть на сторінці програми в Home Assistant.")
+                return
+            typing = asyncio.create_task(self._typing(uid))
+            try:
+                reply = await agent.ask(question, self.now(), self.agent_budget_left())
+            except Exception:  # noqa: BLE001
+                log.exception("Агент упав")
+                agent.reset()
+                await self.bot.send(uid, "Щось пішло не так — розмову почато заново. Деталі в журналі програми.")
+                return
+            finally:
+                typing.cancel()
+
+            day = self.agent_day()
+            day["usd"] = round(day["usd"] + (reply.cost or 0.0), 4)
+            day["questions"] += 1
+            self.state.data["agent_day"] = day
+            self.state.save()
+
+            text = reply.text
+            if reply.cost is not None:
+                text += f"\n\n≈ ${reply.cost:.2f}"
+            for chunk in split_text(text):
+                await self.bot.send(uid, chunk, html=False)
+            now = self.now()
+            for aid, act in list(self.actions.items()):
+                if act.created and now - act.created > ACTION_TTL:
+                    self.actions.pop(aid, None)
+            for act in reply.actions:
+                self.actions[act.id] = act
+                await self.bot.send(uid, action_card(act), action_keyboard(act))
+        except BotError as e:
+            log.warning("Бот не зміг відповісти: %s", e)
+        finally:
+            self.agent_busy = False
+
+    async def _on_action(self, cq: dict, parts: list[str]) -> None:
+        msg = cq.get("message") or {}
+        chat_id = (msg.get("chat") or {}).get("id")
+        message_id = msg.get("message_id")
+        if len(parts) != 3 or parts[1] not in ("s", "x"):
+            await self.bot.answer(cq["id"])
+            return
+        act = self.actions.pop(parts[2], None)  # одразу забираємо — повторне натискання нічого не зробить
+        if not act or (act.created and self.now() - act.created > ACTION_TTL):
+            await self.bot.answer(cq["id"], "Ця картка вже недійсна.")
+            if chat_id and message_id:
+                await self.bot.edit_markup(chat_id, message_id, None)
+            return
+        agent = self._agent
+        if parts[1] == "x":
+            await self.bot.answer(cq["id"], "Скасовано")
+            if chat_id and message_id:
+                await self.bot.edit_text(chat_id, message_id, action_card(act) + "\n\n✖️ Скасовано")
+            if agent:
+                agent.note(f"власник скасував {'чернетку для' if act.kind == 'send' else 'позначку прочитаним для'} «{act.title}»")
+            return
+        try:
+            if act.kind == "send":
+                await self.reader.send(act.chat_id, act.text, act.reply_to)
+                done = f"✅ Надіслано о {self.now():%H:%M}"
+                event = f"власник надіслав чернетку в «{act.title}»"
+            else:
+                await self.reader.mark_read(act.chat_id, act.max_id)
+                done = "✅ Позначено прочитаним"
+                event = f"власник позначив «{act.title}» прочитаним"
+        except Exception as e:  # noqa: BLE001
+            self.actions[act.id] = act  # можна натиснути ще раз
+            log.warning("Дія з картки не вдалася: %s", type(e).__name__)
+            await self.bot.answer(cq["id"], f"Не вдалося: {type(e).__name__}. Спробуйте ще раз.")
+            return
+        log.info("Дія з картки: %s", "надіслано" if act.kind == "send" else "позначено прочитаним")
+        await self.bot.answer(cq["id"], done)
+        if chat_id and message_id:
+            await self.bot.edit_text(chat_id, message_id, action_card(act) + "\n\n" + done)
+        if agent:
+            agent.note(event)
 
     def status_text(self) -> str:
         last = self.state.data.get("last_run")
@@ -271,6 +450,9 @@ class Service:
         else:
             lines.append("Розборів ще не було.")
         lines.append(f"Наступний: {nxt:%d.%m %H:%M}.")
+        day = self.agent_day()
+        lines.append(f"Помічник сьогодні: {day['questions']} запитань, ≈ ${day['usd']:.2f} "
+                     f"з ліміту ${self.settings.agent_daily_limit_usd:.2f}.")
         if self.last_error:
             lines.append("⚠️ " + self.last_error)
         return "\n".join(lines)
@@ -281,6 +463,9 @@ class Service:
             await self.bot.answer(cq["id"], "Немає доступу")
             return
         parts = (cq.get("data") or "").split(":")
+        if parts[0] == "ac":
+            await self._on_action(cq, parts)
+            return
         digest = self.state.data.get("last_digest") or {}
         msg = cq.get("message") or {}
         chat_id = (msg.get("chat") or {}).get("id")

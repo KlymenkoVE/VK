@@ -167,6 +167,11 @@ async def page(request: web.Request) -> web.Response:
             f"{last['output_tokens']} на виході{cost}.</span></p>"
         )
     parts.append(f"<p>Наступний розбір: {svc.next_run_at():%d.%m о %H:%M}.</p>")
+    day = svc.agent_day()
+    parts.append(
+        f"<p>Помічник у боті сьогодні: {day['questions']} запитань, ≈ ${day['usd']:.2f} "
+        f"з денного ліміту ${s.agent_daily_limit_usd:.2f}.</p>"
+    )
     if svc.running:
         parts.append("<p>⏳ Розбір іде…</p>")
     else:
