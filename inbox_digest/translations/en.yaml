@@ -38,3 +38,9 @@ configuration:
     name: Max chats per run
   messages_per_chat:
     name: Latest messages per chat
+  agent_effort:
+    name: Assistant effort
+    description: How carefully the bot assistant thinks. medium is the default; low is faster and cheaper; high is more thorough and costs more.
+  agent_daily_limit_usd:
+    name: Assistant daily limit, $
+    description: Maximum spend on assistant questions per day. 0 turns the assistant off.
