@@ -1,5 +1,5 @@
 name: Ранковий розбір
-version: "0.2.1"
+version: "0.3.0"
 slug: inbox_digest
 description: Щоранку розбирає непрочитане у вашому Telegram, а вдень відповідає на запитання про ваші чати й готує відповіді
 url: https://github.com/KlymenkoVE/osobyste
@@ -43,3 +43,9 @@ schema:
   messages_per_chat: int(3,50)
   agent_effort: list(low|medium|high)
   agent_daily_limit_usd: float(0,100)
+  export_chat: str?
+  ms_tenant_id: str?
+  ms_client_id: str?
+  ms_client_secret: password?
+  sharepoint_site: str?
+  sharepoint_folder: str?

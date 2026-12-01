@@ -94,10 +94,12 @@ def render(m, limit: int = TEXT_LIMIT) -> Msg:
     out = bool(getattr(m, "out", False))
     sender = getattr(m, "sender", None)
     name = "Я" if out else (utils.get_display_name(sender) if sender else (getattr(m, "post_author", None) or ""))
-    if len(text) > limit:
+    if limit and len(text) > limit:
         text = text[:limit] + "…"
+    reply = getattr(m, "reply_to", None)
+    reply_to = getattr(reply, "reply_to_msg_id", None) if reply else None
     return Msg(id=m.id, date=m.date, sender=name or "", text=text,
-               mentions_me=bool(getattr(m, "mentioned", False)), out=out)
+               mentions_me=bool(getattr(m, "mentioned", False)), out=out, reply_to=reply_to)
 
 
 class TelegramReader:
@@ -317,6 +319,19 @@ class TelegramReader:
             if len(out) >= limit:
                 break
         return out
+
+    async def export_messages(self, chat_id: int, min_id: int, limit: int) -> list[Msg]:
+        """Повідомлення чату з id > min_id, від старіших до новіших, з повним текстом.
+
+        Для запису вибраного чату в SharePoint. Не позначає прочитаним.
+        """
+        ent = await self._entity(chat_id)
+        msgs = []
+        async for m in self._client.iter_messages(ent, min_id=min_id, reverse=True, limit=limit):
+            if getattr(m, "action", None):
+                continue  # службові: «X приєднався», «змінено назву» тощо
+            msgs.append(render(m, 0))
+        return msgs
 
     async def send(self, chat_id: int, text: str, reply_to: int | None = None) -> int:
         """Надсилає повідомлення від імені власника. Викликати ЛИШЕ після його кнопки «Надіслати»."""

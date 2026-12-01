@@ -11,8 +11,10 @@ from aiohttp import web
 import settings as cfg
 from agent import Agent
 from botapi import BotAPI
+from chatlog import ChatLog
 from classify import Classifier
 from service import Service
+from sharepoint import SharePoint
 from tg_reader import TelegramReader
 from web import make_app
 
@@ -46,6 +48,9 @@ async def main() -> None:
     async with aiohttp.ClientSession() as http:
         bot = BotAPI(s.bot_token, http) if s.bot_token else None
         service = Service(s, cfg.DATA_DIR, reader, bot, make_classifier, agent_factory=make_agent)
+        if s.export_enabled:
+            sp = SharePoint(http, s.ms_tenant_id, s.ms_client_id, s.ms_client_secret, s.sharepoint_site)
+            service.chatlog = ChatLog(s, reader, sp, service.state, service.tz)
         try:
             await service.refresh_owner()
         except Exception as e:  # noqa: BLE001 — без мережі програма все одно має відкрити сторінку
@@ -56,7 +61,7 @@ async def main() -> None:
         await web.TCPSite(runner, "0.0.0.0", PORT).start()
         log.info("Сторінка програми працює (через Home Assistant)")
 
-        await asyncio.gather(service.scheduler_loop(), service.bot_loop())
+        await asyncio.gather(service.scheduler_loop(), service.bot_loop(), service.chatlog_loop())
 
 
 if __name__ == "__main__":

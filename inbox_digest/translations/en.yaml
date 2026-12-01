@@ -44,3 +44,21 @@ configuration:
   agent_daily_limit_usd:
     name: Assistant daily limit, $
     description: Maximum spend on assistant questions per day. 0 turns the assistant off.
+  export_chat:
+    name: Save a chat to SharePoint
+    description: Optional. Exact chat title, @username or id. Empty turns it off. Tell the chat members their messages are stored.
+  ms_tenant_id:
+    name: Microsoft tenant ID
+    description: For saving the chat. Entra ID → app → Directory (tenant) ID.
+  ms_client_id:
+    name: Microsoft client ID
+    description: Application (client) ID of an Entra app with Sites.Selected.
+  ms_client_secret:
+    name: Microsoft client secret
+    description: Secret value from Certificates & secrets.
+  sharepoint_site:
+    name: SharePoint site
+    description: Site address, e.g. https://name.sharepoint.com/sites/Site.
+  sharepoint_folder:
+    name: Folder on the site
+    description: Path in the Documents library, e.g. Project/Telegram. Files go to <folder>/YYYY-MM/YYYY-MM-DD.md.

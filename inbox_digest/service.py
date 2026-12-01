@@ -99,7 +99,7 @@ def next_run(now: datetime, hhmm: str, last_date: str | None) -> datetime:
 
 class Service:
     def __init__(self, settings: Settings, data_dir: Path, reader, bot: BotAPI | None, classifier_factory,
-                 clock=None, agent_factory=None):
+                 clock=None, agent_factory=None, chatlog=None):
         self.settings = settings
         self.tz = _tz(settings.timezone)
         self.state = State(data_dir)
@@ -116,6 +116,7 @@ class Service:
         self._agent = None
         self.agent_busy = False
         self.actions: dict[str, PendingAction] = {}
+        self.chatlog = chatlog  # необов'язковий запис вибраного чату в SharePoint (chatlog.ChatLog)
 
     def spawn(self, coro) -> None:
         """Фонове завдання з утриманням посилання (інакше asyncio може його прибрати)."""
@@ -252,16 +253,33 @@ class Service:
                     self.last_error = "Розбір за розкладом упав — див. журнал програми."
             await asyncio.sleep(30)
 
+    async def chatlog_loop(self) -> None:
+        """Щогодини дописує вибраний чат у SharePoint (якщо цю функцію ввімкнено)."""
+        if not self.chatlog:
+            return
+        await asyncio.sleep(60)  # даємо програмі спокійно запуститися
+        while True:
+            if self.chatlog.due(self.now()):
+                await self.chatlog.run()
+            await asyncio.sleep(60)
+
+    async def _export_now(self, uid: int) -> None:
+        text = await self.chatlog.run()
+        await self.bot.send(uid, text, html=False)
+
     # --- бот ---
     async def bot_loop(self) -> None:
         if not self.bot:
             return
         try:
-            await self.bot.call("setMyCommands", {"commands": [
+            commands = [
                 {"command": "run", "description": "Розібрати зараз"},
                 {"command": "status", "description": "Останній розбір і витрати"},
                 {"command": "new", "description": "Почати розмову заново"},
-            ]})
+            ]
+            if self.chatlog:
+                commands.append({"command": "export", "description": "Записати вибраний чат у SharePoint"})
+            await self.bot.call("setMyCommands", {"commands": commands})
         except BotError as e:
             log.warning("Не вдалося задати команди бота: %s", e)
         offset = self.state.data.get("bot_offset")
@@ -301,6 +319,8 @@ class Service:
             return  # чужим бот не відповідає взагалі
         text = (msg.get("text") or "").strip()
         help_text = HELP.format(time=self.settings.digest_time)
+        if self.chatlog:
+            help_text += "\n/export — дописати вибраний чат у SharePoint зараз"
         if text.startswith("/start"):
             self.state.data["bot_started"] = True
             self.state.save()
@@ -311,6 +331,12 @@ class Service:
             self.spawn(self.run_digest("bot"))
         elif text.startswith("/status"):
             await self.bot.send(uid, self.status_text(), html=False)
+        elif text.startswith("/export") and self.chatlog:
+            if self.chatlog.running:
+                await self.bot.send(uid, "Запис чату вже йде.")
+            else:
+                await self.bot.send(uid, "Записую чат у SharePoint…")
+                self.spawn(self._export_now(uid))
         elif text.startswith("/new"):
             if self._agent:
                 self._agent.reset()
@@ -453,6 +479,8 @@ class Service:
         day = self.agent_day()
         lines.append(f"Помічник сьогодні: {day['questions']} запитань, ≈ ${day['usd']:.2f} "
                      f"з ліміту ${self.settings.agent_daily_limit_usd:.2f}.")
+        if self.chatlog:
+            lines.append(self.chatlog.status_line())
         if self.last_error:
             lines.append("⚠️ " + self.last_error)
         return "\n".join(lines)

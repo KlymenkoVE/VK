@@ -44,3 +44,21 @@ configuration:
   agent_daily_limit_usd:
     name: Денний ліміт помічника, $
     description: Скільки найбільше можна витратити на запитання до помічника за день. 0 — помічника вимкнено.
+  export_chat:
+    name: Записувати чат у SharePoint
+    description: Необов'язково. Точна назва чату, @ім'я або id. Порожньо — запис вимкнено. Попередьте учасників, що листування зберігається.
+  ms_tenant_id:
+    name: Microsoft — Tenant ID
+    description: Для запису чату. Entra ID → застосунок → Directory (tenant) ID.
+  ms_client_id:
+    name: Microsoft — Client ID
+    description: Application (client) ID застосунку в Entra ID з дозволом Sites.Selected.
+  ms_client_secret:
+    name: Microsoft — Client secret
+    description: Значення (Value) секрету з «Certificates & secrets».
+  sharepoint_site:
+    name: Сайт SharePoint
+    description: Адреса сайту, наприклад https://назва.sharepoint.com/sites/Сайт.
+  sharepoint_folder:
+    name: Тека на сайті
+    description: Шлях у бібліотеці «Документи», наприклад Проєкт/Telegram. Файли — <тека>/РРРР-ММ/РРРР-ММ-ДД.md.

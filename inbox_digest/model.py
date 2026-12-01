@@ -16,6 +16,7 @@ class Msg:
     text: str
     mentions_me: bool = False
     out: bool = False  # повідомлення від самого власника
+    reply_to: int | None = None  # id повідомлення, на яке це відповідь
 
 
 @dataclass

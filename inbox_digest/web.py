@@ -61,6 +61,7 @@ def make_app(service: Service, allowed=INGRESS_IPS) -> web.Application:
     app.router.add_post("/login/password", login_password)
     app.router.add_post("/logout", logout)
     app.router.add_post("/run", run_now)
+    app.router.add_post("/export", export_now)
     return app
 
 
@@ -178,6 +179,20 @@ async def page(request: web.Request) -> web.Response:
         parts.append(_form(request, "run", "", "Розібрати зараз"))
     parts.append("</div>")
 
+    # Запис вибраного чату в SharePoint (необов'язково)
+    if svc.chatlog:
+        parts.append("<h2>4. Запис чату в SharePoint</h2><div class='card'>")
+        missing = s.export_missing()
+        if missing:
+            parts.append(f"<p class='bad'>Не заповнено: {escape(', '.join(missing))}.</p>")
+        parts.append(f"<p>Чат: <b>{escape(s.export_chat)}</b>. Нові повідомлення дописуються щогодини.</p>")
+        parts.append(f"<p>{escape(svc.chatlog.status_line())}</p>")
+        if svc.chatlog.running:
+            parts.append("<p>⏳ Запис іде…</p>")
+        else:
+            parts.append(_form(request, "export", "", "Записати зараз", "secondary"))
+        parts.append("</div>")
+
     html = (f"<!doctype html><html lang='uk'><head><meta charset='utf-8'>"
             f"<meta name='viewport' content='width=device-width,initial-scale=1'>"
             f"<title>Ранковий розбір</title><style>{CSS}</style></head><body>{''.join(parts)}</body></html>")
@@ -228,3 +243,13 @@ async def run_now(request: web.Request):
         raise _back(request, "Розбір уже йде.")
     svc.spawn(svc.run_digest("manual"))
     raise _back(request, "Запущено — зведення прийде в бот за хвилину-дві.")
+
+
+async def export_now(request: web.Request):
+    svc: Service = request.app[SERVICE]
+    if not svc.chatlog:
+        raise _back(request, "Запис чату вимкнено: вкажіть export_chat у налаштуваннях.")
+    if svc.chatlog.running:
+        raise _back(request, "Запис чату вже йде.")
+    svc.spawn(svc.chatlog.run())
+    raise _back(request, "Запущено — оновіть сторінку за хвилину.")

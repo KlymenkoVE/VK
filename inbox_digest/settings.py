@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-VERSION = "0.2.1"
+VERSION = "0.3.0"
 DATA_DIR = Path(os.environ.get("INBOX_DATA_DIR", "/data"))
 DEFAULT_MODEL = "claude-opus-5-5"
 EFFORTS = ("low", "medium", "high")
@@ -37,10 +37,29 @@ class Settings:
     messages_per_chat: int = 15
     agent_effort: str = "medium"
     agent_daily_limit_usd: float = 3.0
+    # Необов'язково: запис одного вибраного чату в теку SharePoint (див. chatlog.py)
+    export_chat: str = ""
+    ms_tenant_id: str = ""
+    ms_client_id: str = ""
+    ms_client_secret: str = ""
+    sharepoint_site: str = ""
+    sharepoint_folder: str = ""
 
     @property
     def telegram_ready(self) -> bool:
         return bool(self.telegram_api_id and self.telegram_api_hash)
+
+    @property
+    def export_enabled(self) -> bool:
+        """Запис чату ввімкнено, щойно вказано, який чат записувати."""
+        return bool(self.export_chat)
+
+    def export_missing(self) -> list[str]:
+        """Яких полів бракує для запису чату (порожньо — усе заповнено або запис вимкнено)."""
+        if not self.export_enabled:
+            return []
+        names = ("ms_tenant_id", "ms_client_id", "ms_client_secret", "sharepoint_site", "sharepoint_folder")
+        return [n for n in names if not getattr(self, n)]
 
     def missing(self) -> list[str]:
         """Назви незаповнених обов'язкових полів — для сторінки стану."""
@@ -120,6 +139,12 @@ def from_dict(raw: dict) -> Settings:
         messages_per_chat=_clamp(raw.get("messages_per_chat"), 3, 50, d.messages_per_chat),
         agent_effort=agent_effort,
         agent_daily_limit_usd=_money(raw.get("agent_daily_limit_usd"), 0.0, 100.0, d.agent_daily_limit_usd),
+        export_chat=text("export_chat"),
+        ms_tenant_id=text("ms_tenant_id"),
+        ms_client_id=text("ms_client_id"),
+        ms_client_secret=text("ms_client_secret"),
+        sharepoint_site=text("sharepoint_site").rstrip("/"),
+        sharepoint_folder=text("sharepoint_folder").strip("/"),
     )
 
 
