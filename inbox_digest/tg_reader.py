@@ -111,6 +111,7 @@ class TelegramReader:
             app_version=VERSION,
             lang_code="uk",
             flood_sleep_threshold=120,
+            receive_updates=False,  # потік оновлень програмі не потрібен: вона лише читає на запит
         )
         self._pending_phone: str | None = None
         self._pending_hash: str | None = None

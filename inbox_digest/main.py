@@ -22,7 +22,7 @@ PORT = 8099
 async def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     # Бібліотеки не повинні писати в журнал адреси з токеном бота чи вміст запитів.
-    for noisy in ("telethon", "aiohttp.access", "httpx", "anthropic"):
+    for noisy in ("telethon", "aiohttp.access", "httpx", "httpx2", "anthropic"):
         logging.getLogger(noisy).setLevel(logging.WARNING)
     log = logging.getLogger("main")
 

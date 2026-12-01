@@ -11,7 +11,7 @@ import re
 from dataclasses import dataclass, fields
 from pathlib import Path
 
-VERSION = "0.2.0"
+VERSION = "0.2.1"
 DATA_DIR = Path(os.environ.get("INBOX_DATA_DIR", "/data"))
 DEFAULT_MODEL = "claude-opus-5-5"
 EFFORTS = ("low", "medium", "high")
