@@ -2,7 +2,7 @@ name: Ранковий розбір
 version: "0.2.1"
 slug: inbox_digest
 description: Щоранку розбирає непрочитане у вашому Telegram, а вдень відповідає на запитання про ваші чати й готує відповіді
-url: https://github.com/KlymenkoVE/osobyste
+url: https://github.com/KlymenkoVE/VK
 arch:
   - amd64
   - aarch64
